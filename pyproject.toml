@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "elilain-music"
-version = "0.2.0"
+version = "1.0.1"
 description = "Lain-themed local music downloader — YouTube, YouTube Music, SoundCloud, Spotify. Free for noncommercial use, high speed."
 readme = "README.md"
 requires-python = ">=3.10"

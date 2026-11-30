@@ -131,7 +131,7 @@ class ThemeRequest(BaseModel):
 
 # ==================================================================== #
 def create_app() -> FastAPI:
-    app = FastAPI(title="EliLain-Music", version="0.2.0")
+    app = FastAPI(title="EliLain-Music", version="1.0.1")
     settings = Settings()
     downloader = Downloader(EngineConfig(output_dir=settings.get("output_dir")))
     store = JobStore()

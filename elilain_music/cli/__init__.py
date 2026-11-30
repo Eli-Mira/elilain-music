@@ -215,7 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("down", help="download a link or search query")
     d.add_argument("url", help="YouTube / YT Music / SoundCloud / Spotify link, or a search")
     d.add_argument("-q", "--quality", default=None,
-                   choices=[q.value for q in Quality], help="audio quality (default: high)")
+                       choices=[q.value for q in Quality], help="audio quality (default: from settings, fallback: high)")
     d.add_argument("-o", "--out", default="", help="output directory")
     d.add_argument("-j", "--jobs", type=int, default=1, help="parallel tracks (playlists)")
     d.add_argument("-f", "--fragments", type=int, default=8, help="network fragments per track")
