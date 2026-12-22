@@ -146,3 +146,42 @@ def test_job_public_shape_is_json_safe(client):
                 "speed", "eta", "status_text", "path", "files", "error", "elapsed"):
         assert key in job
     assert isinstance(job["files"], list)
+
+
+# ==================================================================== #
+# mobile PWA mount
+# ==================================================================== #
+@pytest.fixture()
+def mobile_export(tmp_path, monkeypatch):
+    """A tiny stand-in for the exported EliLain PWA."""
+    (tmp_path / "index.html").write_text("<!doctype html><title>EliLain</title>", encoding="utf-8")
+    (tmp_path / "manifest.webmanifest").write_text('{"name": "EliLain"}', encoding="utf-8")
+    (tmp_path / "downloader.html").write_text("<!doctype html><title>Downloader</title>", encoding="utf-8")
+    monkeypatch.setenv("ELILAIN_MOBILE_WEB_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_mobile_pwa_is_served_when_configured(mobile_export):
+    client = TestClient(create_app())
+    index = client.get("/mobile/")
+    assert index.status_code == 200
+    assert "EliLain" in index.text
+    assert client.get("/mobile/manifest.webmanifest").json() == {"name": "EliLain"}
+    # clean URLs map onto the per-route HTML files of the static export
+    assert "Downloader" in client.get("/mobile/downloader").text
+    # the API keeps working next to the static mount
+    assert client.get("/api/health").json()["ok"] is True
+
+
+def test_mobile_mount_is_absent_without_an_export(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELILAIN_MOBILE_WEB_DIR", str(tmp_path / "missing"))
+    client = TestClient(create_app())
+    assert client.get("/mobile/").status_code == 404
+
+
+def test_bind_args_default_to_localhost():
+    from elilain_music.web.main import parse_bind_args
+
+    assert parse_bind_args([]) == ("127.0.0.1", 8081)
+    assert parse_bind_args(["--port", "9000"]) == ("127.0.0.1", 9000)
+    assert parse_bind_args(["--host=0.0.0.0", "--port=8082"]) == ("0.0.0.0", 8082)

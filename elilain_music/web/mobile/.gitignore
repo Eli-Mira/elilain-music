@@ -1,0 +1,5 @@
+# Generated export of the EliLain mobile PWA - not source, not committed.
+# Put the output of `EXPO_WEB_BASE_URL=/mobile npx expo export --platform web`
+# here (or point ELILAIN_MOBILE_WEB_DIR at it) to serve it at /mobile.
+*
+!.gitignore
