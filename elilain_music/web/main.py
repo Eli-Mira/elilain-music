@@ -3,23 +3,29 @@
     python -m elilain_music.web            # http://127.0.0.1:8081
     python -m elilain_music.web --port 9000
 
-Binds to 127.0.0.1 only. This exposes a downloader with filesystem write
-access; it must never be reachable from the network.
+Binds to 127.0.0.1 by default. This exposes a downloader with filesystem
+write access, so it must never be reachable from the network unless you
+deliberately pass --host (for example to install the mobile PWA from a phone
+on the same trusted LAN).
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import threading
 import uuid
 import webbrowser
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StaticHTTPException
 
 from ..engine import Downloader, DownloadJob, EngineConfig, Quality, Track
 from ..gui.settings import Settings
@@ -30,6 +36,40 @@ log = logging.getLogger("elilain.web")
 
 HOST = "127.0.0.1"
 PORT = 8081
+
+# The exported EliLain mobile PWA (see docs/pwa-ios.md in elilain-mobile).
+MOBILE_WEB_DIR_ENV = "ELILAIN_MOBILE_WEB_DIR"
+MOBILE_WEB_MOUNT = "/mobile"
+
+
+def mobile_web_dir() -> Path | None:
+    """The PWA export directory to serve at /mobile, or None when absent."""
+    raw = os.environ.get(MOBILE_WEB_DIR_ENV, "")
+    path = Path(raw) if raw else Path(__file__).resolve().parent / "mobile"
+    return path if (path / "index.html").is_file() else None
+
+
+class CleanUrlStaticFiles(StaticFiles):
+    """Static files that also serve /foo from foo.html.
+
+    expo-router's static export writes one HTML file per route
+    (downloader.html, settings.html, ...) and expects the host to map clean
+    URLs onto them. Without the mapping a reload on a subpage renders
+    "Unmatched Route".
+    """
+
+    async def get_response(self, path, scope):
+        try:
+            response = await super().get_response(path, scope)
+        except StaticHTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            response = None
+        if (response is None or response.status_code == 404) and Path(path).suffix == "":
+            # Starlette raises (newer) or returns (older) 404 for missing files.
+            return await super().get_response(f"{path}.html", scope)
+        return response
+
 
 STATUS_TEXT = {
     "downloading": "Downloading",
@@ -268,37 +308,67 @@ def create_app() -> FastAPI:
         # the desktop app uses.
         return render(settings.get("theme"))
 
+    # Optional mount of the exported EliLain mobile PWA. Serving it from the
+    # same origin as the API keeps the downloader reachable from the phone
+    # without CORS or mixed-content problems. Pages are static; /api stays
+    # network-only in the service worker.
+    pwa_dir = mobile_web_dir()
+    if pwa_dir is not None:
+        log.info("Serving EliLain mobile PWA at %s from %s", MOBILE_WEB_MOUNT, pwa_dir)
+        app.mount(
+            MOBILE_WEB_MOUNT,
+            CleanUrlStaticFiles(directory=pwa_dir, html=True),
+            name="mobile",
+        )
+
     return app
 
 
 app = create_app()
 
 
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-
-    argv = list(argv if argv is not None else sys.argv[1:])
-    port = PORT
+def parse_bind_args(argv: list[str]) -> tuple[str, int]:
+    """Extracts --host/--port from argv; the defaults stay localhost-only."""
+    host, port = HOST, PORT
     for i, a in enumerate(argv):
         if a in ("--port", "-p") and i + 1 < len(argv):
             port = int(argv[i + 1])
         elif a.startswith("--port="):
             port = int(a.split("=", 1)[1])
+        elif a == "--host" and i + 1 < len(argv):
+            host = argv[i + 1]
+        elif a.startswith("--host="):
+            host = a.split("=", 1)[1]
+    return host, port
 
-    log.info("EliLain-Music on http://%s:%d", HOST, port)
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+    argv = list(argv if argv is not None else sys.argv[1:])
+    host, port = parse_bind_args(argv)
+
+    log.info("EliLain-Music on http://%s:%d", host, port)
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        log.warning(
+            "Listening on %s exposes the downloader (filesystem write access) "
+            "to everyone who can reach this port. Use a trusted network only.",
+            host,
+        )
 
     def open_browser() -> None:
         import time
         time.sleep(1.2)
         try:
-            webbrowser.open(f"http://{HOST}:{port}")
+            local = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+            webbrowser.open(f"http://{local}:{port}")
         except Exception:  # noqa: BLE001
             pass
 
     threading.Thread(target=open_browser, daemon=True).start()
 
     try:
-        uvicorn.run(app, host=HOST, port=port, log_level="warning")
+        uvicorn.run(app, host=host, port=port, log_level="warning")
     except KeyboardInterrupt:
         pass
     return 0
